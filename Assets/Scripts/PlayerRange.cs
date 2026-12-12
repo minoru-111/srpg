@@ -1,3 +1,4 @@
+
 using UnityEngine;
 using UnityEngine.InputSystem;
 using System.Collections.Generic;
@@ -14,6 +15,9 @@ public class PlayerRange : MonoBehaviour
     private List<GameObject> rangeObjects =
         new List<GameObject>();
 
+    private TurnDisplay turnDisplay;
+    private CharacterPortrait characterPortrait;
+
     public bool IsSelected { get; private set; } = false;
 
     void Start()
@@ -26,6 +30,12 @@ public class PlayerRange : MonoBehaviour
 
         commandUI =
             FindFirstObjectByType<CommandUI>();
+
+        turnDisplay =
+            FindFirstObjectByType<TurnDisplay>();
+
+        characterPortrait =
+            GetComponent<CharacterPortrait>();
     }
 
     void Update()
@@ -70,10 +80,6 @@ public class PlayerRange : MonoBehaviour
 
     void Select()
     {
-        // =========================
-        // 他のキャラが選択中なら選択しない
-        // =========================
-
         PlayerRange[] players =
             FindObjectsByType<PlayerRange>(
                 FindObjectsSortMode.None
@@ -88,10 +94,6 @@ public class PlayerRange : MonoBehaviour
             }
         }
 
-        // =========================
-        // 行動済みなら選択できない
-        // =========================
-
         if (playerMove != null &&
             playerMove.hasActed)
         {
@@ -100,10 +102,14 @@ public class PlayerRange : MonoBehaviour
 
         IsSelected = true;
 
-        // =========================
-        // カメラをキャラへ
-        // =========================
+        // キャラクターのアイコンを表示
+        if (turnDisplay != null &&
+            characterPortrait != null)
+        {
+            turnDisplay.ShowCharacter(characterPortrait);
+        }
 
+        // カメラをキャラへ
         CameraController camera =
             FindFirstObjectByType<CameraController>();
 
@@ -112,10 +118,7 @@ public class PlayerRange : MonoBehaviour
             camera.FocusOn(transform);
         }
 
-        // =========================
         // コマンドUIを開く
-        // =========================
-
         if (commandUI != null)
         {
             commandUI.OpenCommand(playerMove);
@@ -131,6 +134,12 @@ public class PlayerRange : MonoBehaviour
         IsSelected = false;
 
         ClearMoveRange();
+
+        // キャラクターアイコンを消す
+        if (turnDisplay != null)
+        {
+            turnDisplay.HideCharacter();
+        }
 
         CameraController camera =
             FindFirstObjectByType<CameraController>();
