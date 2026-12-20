@@ -1,5 +1,6 @@
+
 using UnityEngine;
-using System.Collections.Generic;
+using System.Collections;
 
 public class TurnManager : MonoBehaviour
 {
@@ -16,14 +17,14 @@ public class TurnManager : MonoBehaviour
 
     private int currentEnemyIndex = 0;
 
+    private bool attackPhaseStarted = false;
+
     void Start()
     {
-        // 味方全員を取得
         players = FindObjectsByType<PlayerMove>(
             FindObjectsSortMode.None
         );
 
-        // 敵全員を取得
         enemies = FindObjectsByType<NPCController>(
             FindObjectsSortMode.None
         );
@@ -43,19 +44,15 @@ public class TurnManager : MonoBehaviour
         if (players == null || players.Length == 0)
             return;
 
-        // まだ行動していない味方がいるか確認
         foreach (PlayerMove player in players)
         {
             if (player == null)
                 continue;
 
             if (!player.hasActed)
-            {
                 return;
-            }
         }
 
-        // 全員行動終了
         StartEnemyTurn();
     }
 
@@ -71,19 +68,24 @@ public class TurnManager : MonoBehaviour
         currentTurn = Turn.Enemy;
 
         currentEnemyIndex = 0;
+        attackPhaseStarted = false;
 
-        Debug.Log("敵ターン開始！");
+        // 敵を最新の状態で取得
+        enemies = FindObjectsByType<NPCController>(
+            FindObjectsSortMode.None
+        );
 
-        StartNextEnemy();
+        Debug.Log("敵の移動フェーズ開始！");
+
+        StartNextEnemyMovement();
     }
 
     // =========================
-    // 次の敵を行動させる
+    // 次の敵を移動させる
     // =========================
 
-    void StartNextEnemy()
+    void StartNextEnemyMovement()
     {
-        // 全員の行動が終わるまで進める
         while (enemies != null &&
                currentEnemyIndex < enemies.Length)
         {
@@ -99,20 +101,89 @@ public class TurnManager : MonoBehaviour
             return;
         }
 
-        // 敵全員の行動終了
+        // 全員の移動が終了
+        Debug.Log("敵全員の移動完了！");
+
+        StartCoroutine(WaitThenStartAttackPhase());
+    }
+
+    // =========================
+    // 1秒停止して攻撃フェーズへ
+    // =========================
+
+    IEnumerator WaitThenStartAttackPhase()
+    {
+        if (attackPhaseStarted)
+            yield break;
+
+        attackPhaseStarted = true;
+
+        Debug.Log("敵の攻撃準備中...");
+
+        yield return new WaitForSeconds(1f);
+
+        Debug.Log("敵の攻撃フェーズ開始！");
+
+        currentEnemyIndex = 0;
+
+        StartNextEnemyAttack();
+    }
+
+    // =========================
+    // 次の敵を攻撃させる
+    // =========================
+
+    void StartNextEnemyAttack()
+    {
+        while (enemies != null &&
+               currentEnemyIndex < enemies.Length)
+        {
+            NPCController enemy =
+                enemies[currentEnemyIndex];
+
+            currentEnemyIndex++;
+
+            if (enemy == null)
+                continue;
+
+            enemy.StartEnemyAttack();
+            return;
+        }
+
+        // 全員の攻撃終了
+        Debug.Log("敵全員の行動終了！");
+
         StartPlayerTurn();
     }
 
     // =========================
-    // 敵1体の行動終了通知
+    // 敵の移動終了通知
     // =========================
 
-    public void NotifyEnemyFinished()
+    public void NotifyEnemyMoveFinished()
     {
         if (currentTurn != Turn.Enemy)
             return;
 
-        StartNextEnemy();
+        if (attackPhaseStarted)
+            return;
+
+        StartNextEnemyMovement();
+    }
+
+    // =========================
+    // 敵の攻撃終了通知
+    // =========================
+
+    public void NotifyEnemyAttackFinished()
+    {
+        if (currentTurn != Turn.Enemy)
+            return;
+
+        if (!attackPhaseStarted)
+            return;
+
+        StartNextEnemyAttack();
     }
 
     // =========================
@@ -125,7 +196,6 @@ public class TurnManager : MonoBehaviour
 
         Debug.Log("味方ターン開始！");
 
-        // 味方全員の行動回数をリセット
         if (players != null)
         {
             foreach (PlayerMove player in players)

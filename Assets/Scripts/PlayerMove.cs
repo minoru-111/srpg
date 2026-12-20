@@ -15,8 +15,7 @@ public class PlayerMove : MonoBehaviour
     private int currentX = 0;
     private int currentZ = 0;
 
-    private List<Vector3> movePath =
-        new List<Vector3>();
+    private List<Vector3> movePath = new List<Vector3>();
 
     private int pathIndex = 0;
 
@@ -35,29 +34,19 @@ public class PlayerMove : MonoBehaviour
 
     void Start()
     {
-        mapGenerator =
-            FindFirstObjectByType<MapGenerator>();
+        mapGenerator = FindFirstObjectByType<MapGenerator>();
+        playerRange = GetComponent<PlayerRange>();
+        turnManager = FindFirstObjectByType<TurnManager>();
 
-        playerRange =
-            GetComponent<PlayerRange>();
-
-        turnManager =
-            FindFirstObjectByType<TurnManager>();
-
-        // 自分が最初にいるマス
         if (mapGenerator != null)
         {
-            currentX =
-                Mathf.RoundToInt(
-                    transform.position.x /
-                    mapGenerator.tileSize
-                );
+            currentX = Mathf.RoundToInt(
+                transform.position.x / mapGenerator.tileSize
+            );
 
-            currentZ =
-                Mathf.RoundToInt(
-                    transform.position.z /
-                    mapGenerator.tileSize
-                );
+            currentZ = Mathf.RoundToInt(
+                transform.position.z / mapGenerator.tileSize
+            );
         }
     }
 
@@ -72,8 +61,7 @@ public class PlayerMove : MonoBehaviour
 
         // 敵ターンなら操作できない
         if (turnManager != null &&
-            turnManager.currentTurn !=
-            TurnManager.Turn.Player)
+            turnManager.currentTurn != TurnManager.Turn.Player)
         {
             return;
         }
@@ -139,36 +127,31 @@ public class PlayerMove : MonoBehaviour
             Mouse.current.position.ReadValue();
 
         Ray ray =
-            Camera.main.ScreenPointToRay(
-                mousePosition
-            );
+            Camera.main.ScreenPointToRay(mousePosition);
 
-        if (!Physics.Raycast(
-            ray,
-            out RaycastHit hit))
-        {
+        if (!Physics.Raycast(ray, out RaycastHit hit))
             return;
-        }
 
         Vector3 point = hit.point;
 
         int targetX =
             Mathf.RoundToInt(
-                point.x /
-                mapGenerator.tileSize
+                point.x / mapGenerator.tileSize
             );
 
         int targetZ =
             Mathf.RoundToInt(
-                point.z /
-                mapGenerator.tileSize
+                point.z / mapGenerator.tileSize
             );
 
         // 歩けないマス
-        if (!mapGenerator.IsWalkable(
-            targetX,
-            targetZ))
+        if (!mapGenerator.IsWalkable(targetX, targetZ))
+            return;
+
+        // 敵がいるマスには移動できない
+        if (IsEnemyAt(targetX, targetZ))
         {
+            Debug.Log("敵がいるマスには移動できません！");
             return;
         }
 
@@ -197,25 +180,54 @@ public class PlayerMove : MonoBehaviour
 
         movePath.Clear();
 
-        for (int i = 1;
-             i < path.Count;
-             i++)
+        for (int i = 1; i < path.Count; i++)
         {
             Vector3 position =
                 new Vector3(
-                    path[i].x *
-                        mapGenerator.tileSize,
-
+                    path[i].x * mapGenerator.tileSize,
                     transform.position.y,
-
-                    path[i].y *
-                        mapGenerator.tileSize
+                    path[i].y * mapGenerator.tileSize
                 );
 
             movePath.Add(position);
         }
 
         pathIndex = 0;
+    }
+
+    // =========================
+    // 敵がそのマスにいるか
+    // =========================
+
+    bool IsEnemyAt(int x, int z)
+    {
+        NPCController[] enemies =
+            FindObjectsByType<NPCController>(
+                FindObjectsSortMode.None
+            );
+
+        foreach (NPCController enemy in enemies)
+        {
+            if (enemy == null)
+                continue;
+
+            int enemyX =
+                Mathf.RoundToInt(
+                    enemy.transform.position.x /
+                    mapGenerator.tileSize
+                );
+
+            int enemyZ =
+                Mathf.RoundToInt(
+                    enemy.transform.position.z /
+                    mapGenerator.tileSize
+                );
+
+            if (enemyX == x && enemyZ == z)
+                return true;
+        }
+
+        return false;
     }
 
     // =========================
@@ -228,12 +240,10 @@ public class PlayerMove : MonoBehaviour
             Vector3.MoveTowards(
                 transform.position,
                 movePath[pathIndex],
-                moveSpeed *
-                Time.deltaTime
+                moveSpeed * Time.deltaTime
             );
 
-        if (transform.position ==
-            movePath[pathIndex])
+        if (transform.position == movePath[pathIndex])
         {
             currentX =
                 Mathf.RoundToInt(
@@ -275,9 +285,7 @@ public class PlayerMove : MonoBehaviour
 
                 if (commandUI != null)
                 {
-                    commandUI.OpenAfterMoveCommand(
-                        this
-                    );
+                    commandUI.OpenAfterMoveCommand(this);
                 }
 
                 Debug.Log(
@@ -294,7 +302,6 @@ public class PlayerMove : MonoBehaviour
 
     public void EndAction()
     {
-        // すでに行動終了していたら何もしない
         if (hasActed)
             return;
 
@@ -312,7 +319,6 @@ public class PlayerMove : MonoBehaviour
             " の行動終了！"
         );
 
-        // ターンマネージャーに行動終了を知らせる
         if (turnManager != null)
         {
             turnManager.CheckPlayerTurnEnd();
@@ -389,21 +395,14 @@ public class PlayerMove : MonoBehaviour
         Queue<Vector2Int> queue =
             new Queue<Vector2Int>();
 
-        Dictionary<Vector2Int, Vector2Int>
-            cameFrom =
+        Dictionary<Vector2Int, Vector2Int> cameFrom =
             new Dictionary<Vector2Int, Vector2Int>();
 
         Vector2Int start =
-            new Vector2Int(
-                startX,
-                startZ
-            );
+            new Vector2Int(startX, startZ);
 
         Vector2Int target =
-            new Vector2Int(
-                targetX,
-                targetZ
-            );
+            new Vector2Int(targetX, targetZ);
 
         queue.Enqueue(start);
         cameFrom[start] = start;
@@ -418,27 +417,25 @@ public class PlayerMove : MonoBehaviour
 
         while (queue.Count > 0)
         {
-            Vector2Int current =
-                queue.Dequeue();
+            Vector2Int current = queue.Dequeue();
 
             if (current == target)
                 break;
 
-            foreach (
-                Vector2Int direction
-                in directions)
+            foreach (Vector2Int direction in directions)
             {
-                Vector2Int next =
-                    current + direction;
+                Vector2Int next = current + direction;
 
-                if (!mapGenerator.IsWalkable(
-                    next.x,
-                    next.y))
-                {
+                // 歩けないマス
+                if (!mapGenerator.IsWalkable(next.x, next.y))
                     continue;
-                }
 
+                // すでに調べたマス
                 if (cameFrom.ContainsKey(next))
+                    continue;
+
+                // 敵がいるマスは経路に含めない
+                if (IsEnemyAt(next.x, next.y))
                     continue;
 
                 cameFrom[next] = current;
@@ -454,8 +451,7 @@ public class PlayerMove : MonoBehaviour
         List<Vector2Int> path =
             new List<Vector2Int>();
 
-        Vector2Int currentPosition =
-            target;
+        Vector2Int currentPosition = target;
 
         while (currentPosition != start)
         {

@@ -1,5 +1,6 @@
 
 using UnityEngine;
+using System.Collections;
 using System.Collections.Generic;
 
 public class NPCController : MonoBehaviour
@@ -11,9 +12,14 @@ public class NPCController : MonoBehaviour
     public int attackPower = 20;
     public float attackRange = 1.3f;
 
+    [Header("攻撃ジャンプ")]
+    public float attackJumpHeight = 1.5f;
+    public float attackJumpDuration = 0.4f;
+
     private Transform player;
     private MapGenerator mapGenerator;
     private TurnManager turnManager;
+    private CameraController cameraController;
 
     private int currentX;
     private int currentZ;
@@ -23,6 +29,7 @@ public class NPCController : MonoBehaviour
 
     private int pathIndex = 0;
     private bool isMoving = false;
+    private bool isAttacking = false;
 
     void Start()
     {
@@ -31,6 +38,9 @@ public class NPCController : MonoBehaviour
 
         turnManager =
             FindFirstObjectByType<TurnManager>();
+
+        cameraController =
+            FindFirstObjectByType<CameraController>();
 
         if (mapGenerator == null)
         {
@@ -84,7 +94,8 @@ public class NPCController : MonoBehaviour
                 Mathf.Abs(currentX - x) +
                 Mathf.Abs(currentZ - z);
 
-            if (nearest == null || distance < nearestDistance)
+            if (nearest == null ||
+                distance < nearestDistance)
             {
                 nearest = p.transform;
                 nearestDistance = distance;
@@ -116,9 +127,10 @@ public class NPCController : MonoBehaviour
             if (!mapGenerator.IsWalkable(randomX, randomZ))
                 continue;
 
-            bool occupied = IsPlayerAt(randomX, randomZ);
+            if (IsPlayerAt(randomX, randomZ))
+                continue;
 
-            if (occupied)
+            if (IsEnemyAt(randomX, randomZ))
                 continue;
 
             transform.position = new Vector3(
@@ -149,6 +161,8 @@ public class NPCController : MonoBehaviour
             if (distance >= minimumDistance)
                 return;
         }
+
+        Debug.LogWarning("敵の初期位置を決められませんでした。");
     }
 
     // =========================
@@ -183,23 +197,72 @@ public class NPCController : MonoBehaviour
     }
 
     // =========================
-    // 敵ターン開始
+    // ほかの敵がいるマスか
+    // =========================
+
+    bool IsEnemyAt(int x, int z)
+    {
+        NPCController[] enemies =
+            FindObjectsByType<NPCController>(
+                FindObjectsSortMode.None
+            );
+
+        foreach (NPCController enemy in enemies)
+        {
+            if (enemy == null || enemy == this)
+                continue;
+
+            int enemyX = Mathf.RoundToInt(
+                enemy.transform.position.x / mapGenerator.tileSize
+            );
+
+            int enemyZ = Mathf.RoundToInt(
+                enemy.transform.position.z / mapGenerator.tileSize
+            );
+
+            if (enemyX == x && enemyZ == z)
+                return true;
+
+            if (enemy.isMoving)
+            {
+                for (int i = enemy.pathIndex;
+                     i < enemy.movePath.Count;
+                     i++)
+                {
+                    int pathX = Mathf.RoundToInt(
+                        enemy.movePath[i].x / mapGenerator.tileSize
+                    );
+
+                    int pathZ = Mathf.RoundToInt(
+                        enemy.movePath[i].z / mapGenerator.tileSize
+                    );
+
+                    if (pathX == x && pathZ == z)
+                        return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    // =========================
+    // 敵ターン開始・移動
     // =========================
 
     public void StartEnemyTurn()
     {
         if (mapGenerator == null)
         {
-            EndEnemyTurn();
+            NotifyMoveFinished();
             return;
         }
 
-        // 毎ターン、一番近い味方を選び直す
         player = FindNearestPlayer();
 
         if (player == null)
         {
-            EndEnemyTurn();
+            NotifyMoveFinished();
             return;
         }
 
@@ -208,7 +271,7 @@ public class NPCController : MonoBehaviour
 
         if (randomMovePower == 0)
         {
-            AttackIfPossible();
+            NotifyMoveFinished();
             return;
         }
 
@@ -225,13 +288,13 @@ public class NPCController : MonoBehaviour
 
         if (path == null)
         {
-            AttackIfPossible();
+            NotifyMoveFinished();
             return;
         }
 
         movePath.Clear();
 
-        // 最後のプレイヤーのマスには入らない
+        // プレイヤーのマスには入らない
         int moveCount =
             Mathf.Min(randomMovePower, path.Count - 2);
 
@@ -240,6 +303,9 @@ public class NPCController : MonoBehaviour
             Vector2Int tile = path[i];
 
             if (IsPlayerAt(tile.x, tile.y))
+                break;
+
+            if (IsEnemyAt(tile.x, tile.y))
                 break;
 
             Vector3 position = new Vector3(
@@ -253,11 +319,18 @@ public class NPCController : MonoBehaviour
 
         if (movePath.Count == 0)
         {
-            AttackIfPossible();
+            NotifyMoveFinished();
             return;
         }
 
         pathIndex = 0;
+
+        // カメラに敵の追跡を開始させる
+        if (cameraController != null)
+        {
+            cameraController.StartEnemyMove(transform);
+        }
+
         isMoving = true;
     }
 
@@ -270,7 +343,7 @@ public class NPCController : MonoBehaviour
         if (pathIndex >= movePath.Count)
         {
             isMoving = false;
-            AttackIfPossible();
+            NotifyMoveFinished();
             return;
         }
 
@@ -295,22 +368,46 @@ public class NPCController : MonoBehaviour
                 movePath.Clear();
                 isMoving = false;
 
-                AttackIfPossible();
+                NotifyMoveFinished();
             }
         }
     }
 
     // =========================
-    // 攻撃
+    // 移動終了を通知
     // =========================
 
-    void AttackIfPossible()
+    void NotifyMoveFinished()
     {
+        isMoving = false;
+        movePath.Clear();
+
+        // カメラの敵追跡を終了
+        if (cameraController != null)
+        {
+            cameraController.EndEnemyMove();
+        }
+
+        if (turnManager != null)
+        {
+            turnManager.NotifyEnemyMoveFinished();
+        }
+    }
+
+    // =========================
+    // 攻撃フェーズ開始
+    // =========================
+
+    public void StartEnemyAttack()
+    {
+        if (isAttacking)
+            return;
+
         player = FindNearestPlayer();
 
         if (player == null)
         {
-            EndEnemyTurn();
+            NotifyAttackFinished();
             return;
         }
 
@@ -326,8 +423,62 @@ public class NPCController : MonoBehaviour
             Mathf.Abs(currentX - playerX) +
             Mathf.Abs(currentZ - playerZ);
 
-        // 隣接している場合だけ攻撃
-        if (distance == 1)
+        // 前後左右の隣接マスだけ攻撃可能
+        if (distance != 1)
+        {
+            NotifyAttackFinished();
+            return;
+        }
+
+        StartCoroutine(AttackJump());
+    }
+
+    // =========================
+    // 攻撃ジャンプ演出
+    // =========================
+
+    IEnumerator AttackJump()
+    {
+        isAttacking = true;
+
+        Vector3 originalPosition = transform.position;
+
+        Vector3 targetPosition = player.position;
+
+        float halfDuration = attackJumpDuration / 2f;
+
+        // プレイヤーのマスへジャンプ
+        float elapsed = 0f;
+
+        while (elapsed < halfDuration)
+        {
+            elapsed += Time.deltaTime;
+
+            float t = Mathf.Clamp01(
+                elapsed / halfDuration
+            );
+
+            Vector3 position =
+                Vector3.Lerp(
+                    originalPosition,
+                    targetPosition,
+                    t
+                );
+
+            position.y +=
+                Mathf.Sin(t * Mathf.PI) *
+                attackJumpHeight;
+
+            transform.position = position;
+
+            yield return null;
+        }
+
+        // プレイヤーのマスに到着
+        transform.position = targetPosition;
+
+        // 着地時にダメージ
+        if (player != null)
         {
             PlayerHP playerHP =
                 player.GetComponent<PlayerHP>();
@@ -336,26 +487,65 @@ public class NPCController : MonoBehaviour
             {
                 playerHP.TakeDamage(attackPower);
 
-                // ノックバック処理は呼び出さない
+                // カメラシェイク
+                if (CameraShake.Instance != null)
+                {
+                    CameraShake.Instance.Shake(
+                        0.15f,
+                        0.3f
+                    );
+                }
+
                 Debug.Log("敵が味方を攻撃！");
             }
         }
 
-        EndEnemyTurn();
+        // 元のマスへ戻る
+        elapsed = 0f;
+
+        while (elapsed < halfDuration)
+        {
+            elapsed += Time.deltaTime;
+
+            float t = Mathf.Clamp01(
+                elapsed / halfDuration
+            );
+
+            Vector3 position =
+                Vector3.Lerp(
+                    targetPosition,
+                    originalPosition,
+                    t
+                );
+
+            position.y +=
+                Mathf.Sin(t * Mathf.PI) *
+                attackJumpHeight;
+
+            transform.position = position;
+
+            yield return null;
+        }
+
+        // 元の位置に正確に戻す
+        transform.position = originalPosition;
+
+        isAttacking = false;
+
+        NotifyAttackFinished();
     }
 
     // =========================
-    // 敵1体の行動終了
+    // 攻撃終了を通知
     // =========================
 
-    void EndEnemyTurn()
+    void NotifyAttackFinished()
     {
-        isMoving = false;
-        movePath.Clear();
+        isAttacking = false;
 
         if (turnManager != null)
         {
-            turnManager.NotifyEnemyFinished();
+            turnManager.NotifyEnemyAttackFinished();
         }
     }
 
@@ -412,6 +602,10 @@ public class NPCController : MonoBehaviour
                 // 味方のマスは通らない
                 if (IsPlayerAt(next.x, next.y) &&
                     next != target)
+                    continue;
+
+                // ほかの敵のマスは通らない
+                if (IsEnemyAt(next.x, next.y))
                     continue;
 
                 cameFrom[next] = current;
